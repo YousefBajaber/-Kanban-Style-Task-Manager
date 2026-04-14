@@ -1,5 +1,6 @@
 const tasks = [];
 let currentEditId = null;
+let currentColumnId = "todo";
 
 const taskCounter = document.getElementById("taskCounter");
 const taskModal = document.getElementById("taskModal");
@@ -10,8 +11,28 @@ const taskDueDate = document.getElementById("taskDueDate");
 const saveTaskBtn = document.getElementById("saveTaskBtn");
 const cancelTaskBtn = document.getElementById("cancelTaskBtn");
 
+const priorityFilter = document.getElementById("priorityFilter");
+const todoList = document.getElementById("todoList");
+const inprogressList = document.getElementById("inprogressList");
+const doneList = document.getElementById("doneList");
+const addTaskButtons = document.querySelectorAll(".addTaskBtn");
+const clearDoneBtn = document.getElementById("clearDoneBtn");
+
 function updateTaskCounter() {
   taskCounter.textContent = tasks.length + " Tasks";
+}
+
+function clearModalFields() {
+  taskTitle.value = "";
+  taskDescription.value = "";
+  taskPriority.value = "high";
+  taskDueDate.value = "";
+}
+
+function getTaskById(taskId) {
+  return tasks.find(function (task) {
+    return task.id === taskId;
+  });
 }
 
 function createTaskCard(taskObj) {
@@ -21,6 +42,7 @@ function createTaskCard(taskObj) {
 
   const title = document.createElement("h3");
   title.textContent = taskObj.title;
+  title.classList.add("task-title");
 
   const description = document.createElement("p");
   description.textContent = taskObj.description;
@@ -36,16 +58,14 @@ function createTaskCard(taskObj) {
   const editBtn = document.createElement("button");
   editBtn.textContent = "Edit";
   editBtn.classList.add("edit-btn");
-  editBtn.addEventListener("click", function () {
-    editTask(taskObj.id);
-  });
+  editBtn.setAttribute("data-action", "edit");
+  editBtn.setAttribute("data-id", taskObj.id);
 
   const deleteBtn = document.createElement("button");
   deleteBtn.textContent = "Delete";
   deleteBtn.classList.add("delete-btn");
-  deleteBtn.addEventListener("click", function () {
-    deleteTask(taskObj.id);
-  });
+  deleteBtn.setAttribute("data-action", "delete");
+  deleteBtn.setAttribute("data-id", taskObj.id);
 
   li.appendChild(title);
   li.appendChild(description);
@@ -65,6 +85,7 @@ function addTask(columnId, taskObj) {
   columnList.appendChild(card);
 
   updateTaskCounter();
+  filterTasksByPriority(priorityFilter.value);
 }
 
 function deleteTask(taskId) {
@@ -76,14 +97,14 @@ function deleteTask(taskId) {
     return;
   }
 
-  const taskCard = document.querySelector('[data-id="' + taskId + '"]');
+  const taskCard = document.querySelector('.task-card[data-id="' + taskId + '"]');
 
   if (taskCard) {
     taskCard.classList.add("fade-out");
 
     taskCard.addEventListener("animationend", function () {
       taskCard.remove();
-    });
+    }, { once: true });
   }
 
   tasks.splice(taskIndex, 1);
@@ -91,9 +112,7 @@ function deleteTask(taskId) {
 }
 
 function editTask(taskId) {
-  const task = tasks.find(function (item) {
-    return item.id === taskId;
-  });
+  const task = getTaskById(taskId);
 
   if (!task) {
     return;
@@ -103,16 +122,14 @@ function editTask(taskId) {
 
   taskTitle.value = task.title;
   taskDescription.value = task.description;
-  taskPriority.value = task.priority;
+  taskPriority.value = task.priority.toLowerCase();
   taskDueDate.value = task.dueDate;
 
   taskModal.hidden = false;
 }
 
 function updateTask(taskId, updatedData) {
-  const task = tasks.find(function (item) {
-    return item.id === taskId;
-  });
+  const task = getTaskById(taskId);
 
   if (!task) {
     return;
@@ -123,7 +140,7 @@ function updateTask(taskId, updatedData) {
   task.priority = updatedData.priority;
   task.dueDate = updatedData.dueDate;
 
-  const oldCard = document.querySelector('[data-id="' + taskId + '"]');
+  const oldCard = document.querySelector('.task-card[data-id="' + taskId + '"]');
 
   if (!oldCard) {
     return;
@@ -133,36 +150,182 @@ function updateTask(taskId, updatedData) {
   const newCard = createTaskCard(task);
 
   parentList.replaceChild(newCard, oldCard);
+  filterTasksByPriority(priorityFilter.value);
 }
 
-saveTaskBtn.addEventListener("click", function () {
-  if (currentEditId === null) {
+function openAddModal(columnId) {
+  currentEditId = null;
+  currentColumnId = columnId;
+  clearModalFields();
+  taskModal.hidden = false;
+}
+
+function handleListClick(event) {
+  const action = event.target.getAttribute("data-action");
+  const idStr = event.target.getAttribute("data-id");
+
+  if (!action || !idStr) {
     return;
   }
 
-  const updatedData = {
-    title: taskTitle.value,
-    description: taskDescription.value,
-    priority: taskPriority.value,
-    dueDate: taskDueDate.value
-  };
+  const taskId = parseInt(idStr, 10);
 
-  updateTask(currentEditId, updatedData);
+  if (action === "edit") {
+    editTask(taskId);
+  }
+
+  if (action === "delete") {
+    deleteTask(taskId);
+  }
+}
+
+function enableInlineEdit(taskId, titleElement) {
+  const task = getTaskById(taskId);
+
+  if (!task) {
+    return;
+  }
+
+  const input = document.createElement("input");
+  input.setAttribute("type", "text");
+  input.value = task.title;
+
+  function saveInlineEdit() {
+    const newTitle = input.value.trim();
+
+    if (newTitle === "") {
+      const restoredTitle = document.createElement("h3");
+      restoredTitle.textContent = task.title;
+      restoredTitle.classList.add("task-title");
+      input.replaceWith(restoredTitle);
+      return;
+    }
+
+    updateTask(taskId, {
+      title: newTitle,
+      description: task.description,
+      priority: task.priority,
+      dueDate: task.dueDate
+    });
+  }
+
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      saveInlineEdit();
+    }
+  });
+
+  input.addEventListener("blur", function () {
+    saveInlineEdit();
+  });
+
+  titleElement.replaceWith(input);
+  input.focus();
+}
+
+function handleTitleDoubleClick(event) {
+  if (!event.target.classList.contains("task-title")) {
+    return;
+  }
+
+  const card = event.target.closest(".task-card");
+
+  if (!card) {
+    return;
+  }
+
+  const taskId = parseInt(card.getAttribute("data-id"), 10);
+  enableInlineEdit(taskId, event.target);
+}
+
+function filterTasksByPriority(selectedPriority) {
+  const cards = document.querySelectorAll(".task-card");
+
+  cards.forEach(function (card) {
+    const taskId = parseInt(card.getAttribute("data-id"), 10);
+    const task = getTaskById(taskId);
+
+    if (!task) {
+      return;
+    }
+
+    const shouldHide =
+      selectedPriority !== "all" &&
+      task.priority.toLowerCase() !== selectedPriority.toLowerCase();
+
+    card.classList.toggle("is-hidden", shouldHide);
+  });
+}
+
+function clearDoneColumn() {
+  const doneCards = doneList.querySelectorAll(".task-card");
+
+  doneCards.forEach(function (card, index) {
+    setTimeout(function () {
+      const taskId = parseInt(card.getAttribute("data-id"), 10);
+      deleteTask(taskId);
+    }, index * 100);
+  });
+}
+
+todoList.addEventListener("click", handleListClick);
+inprogressList.addEventListener("click", handleListClick);
+doneList.addEventListener("click", handleListClick);
+
+todoList.addEventListener("dblclick", handleTitleDoubleClick);
+inprogressList.addEventListener("dblclick", handleTitleDoubleClick);
+doneList.addEventListener("dblclick", handleTitleDoubleClick);
+
+addTaskButtons.forEach(function (button) {
+  button.addEventListener("click", function () {
+    const columnId = button.getAttribute("data-column");
+    openAddModal(columnId);
+  });
+});
+
+priorityFilter.addEventListener("change", function () {
+  filterTasksByPriority(priorityFilter.value);
+});
+
+if (clearDoneBtn) {
+  clearDoneBtn.addEventListener("click", function () {
+    clearDoneColumn();
+  });
+}
+
+saveTaskBtn.addEventListener("click", function () {
+  if (taskTitle.value.trim() === "") {
+    return;
+  }
+
+  if (currentEditId === null) {
+    const newTask = {
+      id: Date.now(),
+      title: taskTitle.value.trim(),
+      description: taskDescription.value.trim(),
+      priority: taskPriority.value,
+      dueDate: taskDueDate.value
+    };
+
+    addTask(currentColumnId, newTask);
+  } else {
+    const updatedData = {
+      title: taskTitle.value.trim(),
+      description: taskDescription.value.trim(),
+      priority: taskPriority.value,
+      dueDate: taskDueDate.value
+    };
+
+    updateTask(currentEditId, updatedData);
+  }
 
   taskModal.hidden = true;
   currentEditId = null;
+  clearModalFields();
 });
 
 cancelTaskBtn.addEventListener("click", function () {
   taskModal.hidden = true;
   currentEditId = null;
-});
-
-
-addTask("todo", {
-  id: 1,
-  title: "Test Task",
-  description: "This is a test",
-  priority: "High",
-  dueDate: "2026-04-20"
+  clearModalFields();
 });
